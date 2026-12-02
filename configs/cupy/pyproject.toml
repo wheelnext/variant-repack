@@ -2,6 +2,5 @@
 namespace = ["nvidia"]
 
 [variant.providers.nvidia]
-requires = ["nvidia-variant-provider>=0.0.2,<1.0.0"]
+requires = ["nvidia-variant-provider>=0.0.2,<1.0.0; platform_system == 'Linux'"]
 plugin-api = "nvidia_variant_provider.plugin:NvidiaVariantPlugin"
-enable-if = "platform_system == 'Linux'"

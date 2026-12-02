@@ -115,9 +115,8 @@ properties = [
 namespace = ["my_hw"]
 
 [variant.providers.my_hw]
-requires = ["my-hw-provider>=1.0.0"]
+requires = ["my-hw-provider>=1.0.0; platform_system == 'Linux'"]
 plugin-api = "my_hw_provider.plugin:MyHWPlugin"
-enable-if = "platform_system == 'Linux'"
 ```
 
 3. **Transform your wheel**:
@@ -144,21 +143,20 @@ The `pyproject.toml` file defines variant provider information using the `[varia
 namespace = ["provider1", "provider2"]
 
 [variant.providers.provider1]
-# Python package requirement for the provider plugin
-requires = ["provider1-package>=0.0.1,<1.0.0"]
+# Python package requirement for the provider plugin. An environment marker after `;`
+# limits where the provider is used.
+requires = ["provider1-package>=0.0.1,<1.0.0; platform_system == 'Linux' or platform_system == 'Windows'"]
 # Entry point for the provider plugin
 plugin-api = "provider1_package.plugin:CustomHardwareProvider"
-# Condition for enabling this provider
-enable-if = "platform_system == 'Linux' or platform_system == 'Windows'"
 
 [variant.providers.provider2]
-# Python package requirement for the provider plugin
-requires = ["provider2-package>=0.0.1,<1.0.0"]
-# Entry point for the provider plugin
+requires = ["provider2-package>=0.0.1,<1.0.0; platform_system == 'Linux'"]
 plugin-api = "provider2_package.plugin:CustomLibraryProvider"
-# Condition for enabling this provider
-enable-if = "platform_system == 'Linux'
 ```
+
+> The `enable-if = "<marker>"` key used by older versions was removed in variantlib
+> 0.2.0, which now rejects it (`unexpected subkeys: {'enable-if'}`). Put the marker on
+> the `requires` entries instead, as above.
 
 ### Variant Configuration TOML
 
@@ -189,7 +187,7 @@ deps_remove_list = ["specific-dependency"]
 
 # Variant configurations define the properties for each variant
 [variant_configs.cfg_name1]
-# Optional: Specify a custom variant label (max 16 alphanumeric chars)
+# Optional: Specify a custom variant label (lowercase letters, digits, `_` and `.`)
 variant_label = "variant_label1"
 # List of variant properties
 properties = [
@@ -210,6 +208,35 @@ properties = [
 # Empty properties create a null variant (00000000)
 properties = []
 ```
+
+#### Renaming packages: `[rename_config]`
+
+An optional top-level table maps old package names to new ones. It applies to every
+build that uses the file, whatever `--metadata-config-name` is selected:
+
+```toml
+[rename_config]
+nvidia-cudnn-cu12 = "nvidia-cudnn"
+nvidia-cublas-cu12 = "nvidia-cublas"
+"zope.interface" = "zope-interface"   # quote names that contain a "."
+```
+
+- A wheel whose package name is a key is renamed to the value. The `Name` in METADATA,
+  the `.dist-info` directory and the output filename all change.
+- Every `Requires-Dist` on a key is rewritten to the value, keeping its extras, version
+  specifiers and markers: `nvidia-cublas-cu12==12.9.1.4; platform_system == "Linux"`
+  becomes `nvidia-cublas==12.9.1.4; platform_system == "Linux"`. Other dependencies are
+  left byte for byte.
+
+One list therefore renames a package and every dependency on it, keeping the two in
+sync, which per-package `deps_remove_list` / `deps_add_list` pairs cannot guarantee.
+
+Keys are compared by normalized name (PEP 503). Renames aren't chained: `a = "b"` with
+`b = "c"` is an error; map `a` straight to `"c"`.
+
+For a package name, `rename_package_to` in the selected metadata config wins, then
+`[rename_config]`, then `normalize_package_name`. For dependencies, `[rename_config]`
+is applied first, then `deps_remove_list` and `deps_add_list`.
 
 ## Usage
 
