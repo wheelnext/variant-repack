@@ -1,5 +1,5 @@
 [build-system]
-requires = ["flit_core >=3.12.0,<4"]
+requires = ["flit_core >=4,<5"]
 build-backend = "flit_core.buildapi"
 
 [tool.uv]
@@ -7,12 +7,10 @@ package = true
 
 [dependency-groups]
 dev = [
-    "check-manifest",
-    "flit>=3.12,<4",
-    "mypy==2.1.0",  # https://github.com/python/mypy
-    "pre-commit>=4,<5",  # https://github.com/pre-commit/pre-commit
-    "ruff>=0.12,<1.0",
-    "twine>=6.2,<7.0",
+    "flit>=4,<5",
+    "mypy==2.4.1",  # https://github.com/python/mypy
+    "prek>=0.6,<1.0",
+    "ruff>=0.17,<1.0"
 ]
 
 [project]
@@ -33,7 +31,7 @@ dependencies = [
     "tomli; python_version < '3.11'",
     "typing-extensions; python_version < '3.11'",
     "variantlib[cli] @ git+https://github.com/wheelnext/variantlib.git@main",
-    "wheel>=0.46.2,<0.48",
+    "wheel>=0.46.2,<0.49",
 ]
 dynamic = ["description", "version"]
 
@@ -45,7 +43,7 @@ test = [
     "pytest>=8.0.0,<10.0.0",
     "pytest-cov>=7.1.0,<8.0.0",
     "pytest-dotenv>=0.5.0,<1.0.0",
-    "pytest-env>=1.1.3,<1.3.0",
+    "pytest-env>=1.1.3,<1.9.0",
     "pytest-runner>=6.0.1,<7.0.0",
     "pytest-runner>=6.0.0,<7.0.0",
     "pytest-ordering>=0.6,<1.0.0",
