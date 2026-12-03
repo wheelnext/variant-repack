@@ -201,3 +201,6 @@ typings/
 out_wheels/
 src/
 repack*.sh
+
+# Synthetic wheel used by integration tests.
+!tests/artifacts/torch-2.15.0-py3-none-any.whl
