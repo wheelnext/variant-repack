@@ -2,15 +2,10 @@
 
 from __future__ import annotations
 
-import base64
-import csv
 import email.parser
-import hashlib
-import io
 import json
 import logging
 import pathlib
-import socket
 import sys
 import tomllib
 import zipfile
@@ -18,9 +13,12 @@ import zipfile
 import pytest
 from packaging.requirements import Requirement
 
+from tests.wheel_checks import assert_record
 from variant_repack.commands.build import repack_variant
 from variant_repack.commands.main import main
 from variant_repack.config import Metadata
+
+pytestmark = pytest.mark.usefixtures("deny_network")
 
 ARTIFACTS = pathlib.Path(__file__).resolve().parent / "artifacts"
 TREE = ARTIFACTS / "packages" / "torch"
@@ -33,41 +31,13 @@ with zipfile.ZipFile(WHEEL) as _archive:
     SOURCE_WHEEL = _archive.read("torch-2.15.0.dist-info/WHEEL")
 BASE_DEPS = sorted(SOURCE.get_all("Requires-Dist"))
 PROVIDER = """
-[variant.providers.nvidia]
-requires = ["nvidia-variant-provider>=0.0.2,<1.0.0"]
+[variant.providers.device]
+requires = ["device-provider>=0.0.2,<1.0.0"]
 """
 
 
-@pytest.fixture(autouse=True)
-def deny_network(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Repacking fixtures must never download wheels or load provider services."""
-
-    def fail_connect(*args: object, **kwargs: object) -> None:
-        raise AssertionError("Network access is forbidden in fixture tests")
-
-    monkeypatch.setattr(socket.socket, "connect", fail_connect)
-    monkeypatch.setattr(socket, "create_connection", fail_connect)
-
-
-def assert_record(archive: zipfile.ZipFile) -> None:
-    record = next(n for n in archive.namelist() if n.endswith(".dist-info/RECORD"))
-    rows = list(csv.reader(io.StringIO(archive.read(record).decode())))
-    assert len(rows) == len(archive.namelist())
-    assert {row[0] for row in rows} == set(archive.namelist())
-    for name, digest, size in rows:
-        if name == record:
-            assert (digest, size) == ("", "")
-        else:
-            data = archive.read(name)
-            expected = base64.urlsafe_b64encode(hashlib.sha256(data).digest()).rstrip(
-                b"="
-            )
-            assert digest == "sha256=" + expected.decode()
-            assert int(size) == len(data)
-
-
 def test_torch_fixture_integrity() -> None:
-    """Flit wheel matches sources and upstream requirements, with valid RECORD."""
+    """Flit wheel matches its source project requirements, with valid RECORD."""
     with zipfile.ZipFile(WHEEL) as archive:
         assert_record(archive)
         assert (
@@ -77,20 +47,19 @@ def test_torch_fixture_integrity() -> None:
         assert archive.read("torch-2.15.0.dist-info/WHEEL").startswith(
             b"Wheel-Version: 1.0"
         )
-        upstream_bytes = (TREE / "upstream-metadata.txt").read_bytes()
-        assert hashlib.sha256(upstream_bytes).hexdigest() == (
-            "d62a4b24197d91c72e2ced62213f5dd9356f008e8c454f969c70ac11cb82417e"
-        )
-        upstream = email.parser.BytesParser().parsebytes(upstream_bytes)
-        assert SOURCE["Name"] == upstream["Name"] == "torch"
-        assert SOURCE["Version"] == upstream["Version"] == "2.15.0"
-        assert {Requirement(d) for d in SOURCE.get_all("Requires-Dist")} == {
-            Requirement(d) for d in upstream.get_all("Requires-Dist")
+        project = tomllib.loads((TREE / "pyproject.toml").read_text())
+        info = project["project"]
+        assert SOURCE["Name"] == info["name"] == "torch"
+        assert SOURCE["Version"] == info["version"] == "2.15.0"
+        requirements = list(info["dependencies"])
+        for extra, deps in info["optional-dependencies"].items():
+            requirements.extend(f'{dep}; extra == "{extra}"' for dep in deps)
+        assert {Requirement(d) for d in BASE_DEPS} == {
+            Requirement(d) for d in requirements
         }
         assert (
             SOURCE.get_payload().rstrip() == (TREE / "README.md").read_text().rstrip()
         )
-        project = tomllib.loads((TREE / "pyproject.toml").read_text())
         assert project["build-system"]["build-backend"] == "flit_core.buildapi"
 
 
@@ -113,7 +82,7 @@ def repack(
     original = WHEEL.read_bytes()
     cfg = tmp_path / "config.toml"
     if "[variant.default-priorities]" not in provider:
-        provider += '\n[variant.default-priorities]\nnamespace = ["nvidia"]\n'
+        provider += '\n[variant.default-priorities]\nnamespace = ["device"]\n'
     cfg.write_text(provider + "\n" + config)
     output = tmp_path / "output"
     output.mkdir()
@@ -203,10 +172,10 @@ def test_rename_config_package(tmp_path: pathlib.Path) -> None:
 @pytest.mark.parametrize(
     ("old", "new"),
     [
-        ("nvidia-cudnn-cu13", "nvidia-cudnn"),
-        ("nvidia-cusparselt-cu13", "nvidia-cusparselt"),
-        ("nvidia-nccl-cu13", "nvidia-nccl"),
-        ("nvidia-nvshmem-cu13", "nvidia-nvshmem"),
+        ("libwhatever-cu13", "libwhatever"),
+        ("lib-sparse-cu13", "lib-sparse"),
+        ("lib-collective-cu13", "lib-collective"),
+        ("lib-shared-cu13", "lib-shared"),
     ],
 )
 def test_rename_config_dependency(tmp_path: pathlib.Path, old: str, new: str) -> None:
@@ -221,9 +190,9 @@ def test_deps_remove_list(tmp_path: pathlib.Path) -> None:
     """Prefix removal deletes only matching requirements; all other fields survive."""
     repack(
         tmp_path,
-        '[metadata_configs.only]\ndeps_remove_list = ["nvidia-cudnn"]\n',
+        '[metadata_configs.only]\ndeps_remove_list = ["libwhatever"]\n',
         metadata_name="only",
-        expected_deps=[d for d in BASE_DEPS if not d.startswith("nvidia-cudnn")],
+        expected_deps=[d for d in BASE_DEPS if not d.startswith("libwhatever")],
     )
 
 
@@ -238,19 +207,44 @@ def test_deps_add_list(tmp_path: pathlib.Path) -> None:
     )
 
 
+def test_remove_original_dependency_before_rename(tmp_path: pathlib.Path) -> None:
+    repack(
+        tmp_path,
+        '[rename_config]\nlibwhatever-cu13 = "libwhatever"\n'
+        '[metadata_configs.only]\ndeps_remove_list = ["libwhatever-cu13"]\n',
+        metadata_name="only",
+        expected_deps=[d for d in BASE_DEPS if not d.startswith("libwhatever-cu13")],
+    )
+
+
+def test_rename_replacement_after_remove_and_add(tmp_path: pathlib.Path) -> None:
+    suffix = "[fast]==2; platform_system == 'Linux'"
+    repack(
+        tmp_path,
+        '[rename_config]\nlibwhatever-cu13 = "libwhatever"\n'
+        '[metadata_configs.only]\ndeps_remove_list = ["libwhatever-cu13"]\n'
+        f'deps_add_list = ["libwhatever-cu13{suffix}"]\n',
+        metadata_name="only",
+        expected_deps=[
+            *(d for d in BASE_DEPS if not d.startswith("libwhatever-cu13")),
+            f"libwhatever{suffix}",
+        ],
+    )
+
+
 @pytest.mark.parametrize("label", ["cu12", "cu13"])
 def test_variant_label(tmp_path: pathlib.Path, label: str) -> None:
     """Custom label appears in filename and JSON; a fixed property is required."""
     info = repack(
         tmp_path,
         f'[variant_configs.only]\nvariant_label = "{label}"\n'
-        'properties = [{namespace = "nvidia", '
-        'feature = "cuda_version_lower_bound", value = "13.0"}]\n',
+        'properties = [{namespace = "device", '
+        'feature = "runtime_version", value = "13.0"}]\n',
         variant_name="only",
         expected_label=label,
     )
     assert info["variants"] == {
-        label: {"nvidia": {"cuda_version_lower_bound": ["13.0"]}},
+        label: {"device": {"runtime_version": ["13.0"]}},
     }
 
 
@@ -258,48 +252,48 @@ def test_variant_label(tmp_path: pathlib.Path, label: str) -> None:
 def test_variant_properties(tmp_path: pathlib.Path, version: str) -> None:
     """Properties alone generate the expected hash label and property JSON."""
     # The label is generated when only properties are configured.
-    label = {"12.0": "177f5864", "13.0": "7eb51586"}[version]
+    label = {"12.0": "578bd9dd", "13.0": "4049625b"}[version]
     info = repack(
         tmp_path,
         "[variant_configs.only]\nproperties = ["
-        '{namespace = "nvidia", feature = "cuda_version_lower_bound", '
+        '{namespace = "device", feature = "runtime_version", '
         f'value = "{version}"}}]\n',
         provider=PROVIDER,
         variant_name="only",
         expected_label=label,
     )
     assert info["variants"] == {
-        label: {"nvidia": {"cuda_version_lower_bound": [version]}},
+        label: {"device": {"runtime_version": [version]}},
     }
 
 
 def test_provider_requires(tmp_path: pathlib.Path) -> None:
     """Provider requirement and its environment marker survive verbatim in JSON."""
     requirement = (
-        "nvidia-variant-provider>=0.0.2,<1.0.0; "
+        "device-provider>=0.0.2,<1.0.0; "
         "platform_system == 'Linux' or platform_system == 'Windows'"
     )
     info = repack(
         tmp_path,
-        provider=f'[variant.providers.nvidia]\nrequires = ["{requirement}"]\n',
+        provider=f'[variant.providers.device]\nrequires = ["{requirement}"]\n',
     )
-    assert info["providers"]["nvidia"]["requires"] == [requirement]
+    assert info["providers"]["device"]["requires"] == [requirement]
 
 
 def test_provider_plugin_api(tmp_path: pathlib.Path) -> None:
     """Explicit plugin API is copied to JSON without mutating wheel METADATA."""
-    plugin = "nvidia_variant_provider.plugin:NvidiaVariantPlugin"
+    plugin = "device_provider.plugin:DevicePlugin"
     info = repack(tmp_path, provider=PROVIDER + f'plugin-api = "{plugin}"\n')
-    assert info["providers"]["nvidia"]["plugin-api"] == plugin
+    assert info["providers"]["device"]["plugin-api"] == plugin
 
 
 def test_namespace_priority(tmp_path: pathlib.Path) -> None:
     """Namespace preference is copied to JSON without mutating wheel METADATA."""
     info = repack(
         tmp_path,
-        provider=PROVIDER + '\n[variant.default-priorities]\nnamespace = ["nvidia"]\n',
+        provider=PROVIDER + '\n[variant.default-priorities]\nnamespace = ["device"]\n',
     )
-    assert info["default-priorities"] == {"namespace": ["nvidia"]}
+    assert info["default-priorities"] == {"namespace": ["device"]}
 
 
 @pytest.mark.parametrize("enabled", [False, True])
@@ -377,7 +371,7 @@ def test_cli_variant_config_selection(tmp_path: pathlib.Path) -> None:
     info = repack(
         tmp_path,
         '[variant_configs.unselected]\nvariant_label = "wrong"\n'
-        'properties = [{namespace="nvidia", feature="capability", value="other"}]\n'
+        'properties = [{namespace="device", feature="capability", value="other"}]\n'
         "[variant_configs.selected]\nproperties = []\n",
         variant_name="selected",
     )

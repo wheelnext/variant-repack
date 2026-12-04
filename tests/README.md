@@ -8,12 +8,16 @@ metadata dumping, index generation, and usage errors.
 
 ## Shared input and common assertions
 
-All new wheel tests read the same prebuilt
+The PyTorch scenarios read the prebuilt
 `artifacts/torch-2.15.0-py3-none-any.whl`, built with Flit from
 `artifacts/packages/torch/`. Tests never rebuild it. Repacking outputs go to
 pytest temporary directories.
 
-Every successful repack checks the exact output filename, package name, version,
+`test_repack_libwhatever.py` uses the synthetic libwhatever-cu12 fixture. It checks the
+project requirements, renames the distribution and its pinned dependency in a single build, validates
+the resulting core and variant metadata, and verifies every RECORD entry.
+
+Every successful PyTorch repack checks the exact output filename, package name, version,
 complete dependency list, description body, all unrelated metadata headers,
 module contents, wheel tags, and RECORD hashes/sizes. The input wheel must remain
 byte-for-byte unchanged. Network connections are blocked in the repacking tests.
@@ -39,6 +43,10 @@ or addition happened in the same test.
 | Provider `requires` | `test_provider_requires` | Requirement and platform marker appear verbatim in variant JSON. |
 | Provider `plugin-api` | `test_provider_plugin_api` | The specified plugin object appears in variant JSON. |
 | `default-priorities.namespace` | `test_namespace_priority` | The configured namespace preference appears in variant JSON. |
+
+The ordering tests remove a dependency by its original name and replace it with
+a pinned requirement using that same name. The final rename preserves the new
+requirement’s extras, version pin, and marker.
 
 The library requires namespace priorities and a provider declaration for these
 variants. Those are fixed prerequisites. A non-null custom label also requires a
@@ -76,5 +84,5 @@ variantlib library's entire TOML schema or every possible invalid input.
 Run from the variant-repack root:
 
 ```sh
-uv run pytest tests/test_repack_torch.py tests/test_cli.py
+uv run --locked --extra test pytest
 ```

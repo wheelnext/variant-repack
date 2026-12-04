@@ -204,3 +204,4 @@ repack*.sh
 
 # Synthetic wheel used by integration tests.
 !tests/artifacts/torch-2.15.0-py3-none-any.whl
+!tests/artifacts/libwhatever_cu12-9.29.0.40-py3-none-any.whl

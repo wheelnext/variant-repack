@@ -1,0 +1,30 @@
+[build-system]
+requires = ["flit_core>=4,<5"]
+build-backend = "flit_core.buildapi"
+
+[project]
+name = "libwhatever-cu12"
+version = "9.29.0.40"
+description = "Whatever library"
+readme = "README.md"
+requires-python = ">=3"
+license = "Unlicense"
+authors = [
+    {name = "Open Source Team", email = "contact@example.com"}
+]
+keywords = ["deep learning", "gpu", "machine learning"]
+classifiers = [
+  "Development Status :: 5 - Production/Stable",
+  "Intended Audience :: Developers",
+  "Intended Audience :: Education",
+  "Intended Audience :: Science/Research",
+  "Operating System :: POSIX :: Linux",
+  "Topic :: Scientific/Engineering",
+  "Topic :: Scientific/Engineering :: Artificial Intelligence",
+  "Topic :: Scientific/Engineering :: Mathematics",
+  "Topic :: Software Development",
+  "Topic :: Software Development :: Libraries",
+]
+dependencies = [
+    "lib-smthg-else-cu12==12.1.2"
+]
