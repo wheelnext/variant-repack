@@ -5,6 +5,7 @@ import dataclasses
 import hashlib
 import logging
 import pathlib
+import tempfile
 from functools import cached_property
 
 import jinja2
@@ -50,7 +51,8 @@ def create_index(args: list[str]) -> None:
     project_dir: pathlib.Path = parsed_args.directory
 
     logger.info("Processing `%s` ...", project_dir.name)
-    assert project_dir.exists()
+    if not project_dir.is_dir():
+        parser.error(f"expected a project directory: {project_dir}")
 
     # Load template
     jinja_env = jinja2.Environment(
@@ -75,5 +77,10 @@ def create_index(args: list[str]) -> None:
         wheel_variant_files=wheel_files,
     )
 
-    with (project_dir / "index.html").open(mode="w") as f:
-        f.write(output)
+    destination = project_dir / "index.html"
+    with tempfile.TemporaryDirectory(dir=project_dir) as temporary:
+        staged = pathlib.Path(temporary) / destination.name
+        staged.write_text(output, encoding="utf-8")
+        if destination.exists():
+            staged.chmod(destination.stat().st_mode)
+        staged.replace(destination)

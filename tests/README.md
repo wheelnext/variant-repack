@@ -58,11 +58,10 @@ that enabling either flag preserves an already-normalized input.
 | `-h`, `--help` | `test_cli_help`: top-level and all three commands display usage and exit zero. |
 | `build -i`, `--input_file` | `test_cli_input_option`: each spelling reads the shared wheel successfully. |
 | `build -o`, `--output-directory` | `test_cli_output_option`: each spelling writes exactly one verified output wheel to the chosen directory. |
-| `build --pyproject-toml` | Every repack passes a temporary provider config; `test_cli_default_pyproject` separately verifies the default working-directory path. |
-| `build --variant-config-toml` | Every feature test supplies its own temporary mutation config and verifies the resulting behavior. |
+| `build --config` | Each repack reads a unified provider and profile configuration. `test_cli_relative_config` verifies working-directory resolution. |
 | `build --metadata-config-name` | `test_cli_metadata_config_selection`: only the selected metadata table applies. |
 | `build --variant-config-name` | `test_cli_variant_config_selection`: only the selected variant table applies. |
-| Unknown config selections | `test_cli_unknown_config_selection`: each selector raises KeyError. |
+| Unknown config selections | `test_cli_unknown_config_selection`: each selector reports a CLI usage error. |
 | `build --debug` | `test_cli_debug`: build logger becomes DEBUG and output contents remain correct; ordinary repacks verify INFO. |
 | `dump-metadata -f`, `--file` | `test_dump_file`: each spelling prints the full METADATA verbatim. |
 | `dump-metadata -d`, `--directory` | `test_dump_directory`: each spelling prints the wheel heading and full METADATA. |

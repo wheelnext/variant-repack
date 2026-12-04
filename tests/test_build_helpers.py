@@ -3,15 +3,13 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from variant_repack.commands.build import format_dict
-from variant_repack.commands.build import read_configuration
-from variant_repack.commands.build import replace_from_end
-from variant_repack.commands.build import sanitize_wheel_filename
+from variant_repack.config import Metadata
 
 if TYPE_CHECKING:
     import pathlib
 
 
-def test_format_dict_and_replace_from_end(tmp_path: pathlib.Path) -> None:
+def test_format_dict(tmp_path: pathlib.Path) -> None:
     input_dict = {"b": 2, "a": 1.23, "c": "x"}
     formatted = format_dict(input_dict, prefix="", postfix=";")
     assert formatted.splitlines() == [
@@ -20,53 +18,16 @@ def test_format_dict_and_replace_from_end(tmp_path: pathlib.Path) -> None:
         "- c: x;",
     ]
 
-    assert replace_from_end("hello_cpu", "_cpu", "") == "hello"
-    assert replace_from_end("hello", "_cpu", "") == "hello"
 
-
-def test_sanitize_wheel_filename() -> None:
-    fname = "mypkg-1.0.0+cu126-py3-none-any.whl"
-    assert sanitize_wheel_filename(fname) == "mypkg-1.0.0-py3-none-any.whl"
-
-    try:
-        sanitize_wheel_filename("badname.whl")
-    except ValueError:
-        pass
-    else:  # pragma: no cover - guard
-        raise AssertionError("Expected ValueError for invalid filename")
-
-
-def test_read_configuration_success_and_missing(tmp_path: pathlib.Path) -> None:
-    cfg = tmp_path / "config.toml"
-    cfg.write_text(
-        """
-        [metadata_configs.default]
-        normalize_package_name = true
-        deps_remove_list = ["old"]
-        deps_add_list = ["new"]
-
-        [variant_configs.myv]
-        variant_label = "v1"
-        properties = [
-          { namespace = "ns", feature = "feat", value = "val" }
-        ]
-        """
+def test_replacement_name_uses_normalized_spelling_and_precedence():
+    options = Metadata(normalize_package_name=True)
+    assert options.replacement_name("Mixed.Name-Cu12", {}) == "mixed-name"
+    assert (
+        options.replacement_name("Mixed.Name-Cu12", {"mixed-name-cu12": "mapped"})
+        == "mapped"
     )
-
-    md, vc = read_configuration(cfg, "default", "myv")
-    assert md["normalize_package_name"] is True
-    assert vc["variant_label"] == "v1"
-
-    try:
-        read_configuration(cfg, "missing", None)
-    except KeyError:
-        pass
-    else:  # pragma: no cover
-        raise AssertionError("Expected KeyError for missing metadata config")
-
-    try:
-        read_configuration(cfg, None, "missing")
-    except KeyError:
-        pass
-    else:  # pragma: no cover
-        raise AssertionError("Expected KeyError for missing variant config")
+    assert (
+        Metadata(rename_package_to="explicit").replacement_name("A", {"a": "other"})
+        == "explicit"
+    )
+    assert Metadata().replacement_name("Mixed.Name-Cu12", {}) is None

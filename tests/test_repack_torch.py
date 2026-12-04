@@ -20,6 +20,7 @@ from packaging.requirements import Requirement
 
 from variant_repack.commands.build import repack_variant
 from variant_repack.commands.main import main
+from variant_repack.config import Metadata
 
 ARTIFACTS = pathlib.Path(__file__).resolve().parent / "artifacts"
 TREE = ARTIFACTS / "packages" / "torch"
@@ -105,17 +106,15 @@ def repack(
     expected_label: str = "null",
     input_flag: str = "--input_file",
     output_flag: str = "--output-directory",
-    default_pyproject: bool = False,
+    relative_config: bool = False,
     debug: bool = False,
 ) -> dict:
     """Repack the shared wheel; assert all unrelated content stays intact."""
     original = WHEEL.read_bytes()
     cfg = tmp_path / "config.toml"
-    cfg.write_text(config)
-    pyproject = tmp_path / "pyproject.toml"
     if "[variant.default-priorities]" not in provider:
         provider += '\n[variant.default-priorities]\nnamespace = ["nvidia"]\n'
-    pyproject.write_text(provider)
+    cfg.write_text(provider + "\n" + config)
     output = tmp_path / "output"
     output.mkdir()
     args = [
@@ -123,18 +122,13 @@ def repack(
         str(WHEEL),
         output_flag,
         str(output),
-        "--pyproject-toml",
-        str(pyproject),
-        "--variant-config-toml",
-        str(cfg),
+        "--config",
+        cfg.name if relative_config else str(cfg),
     ]
     if metadata_name is not None:
         args += ["--metadata-config-name", metadata_name]
     if variant_name is not None:
         args += ["--variant-config-name", variant_name]
-    if default_pyproject:
-        start = args.index("--pyproject-toml")
-        del args[start : start + 2]
     if debug:
         args.append("--debug")
     with pytest.MonkeyPatch.context() as patch:
@@ -335,9 +329,7 @@ def test_normalization_strips_suffix_in_isolation(
     data = data.replace(b"Version: 2.15.0\n", f"Version: {version}\n".encode(), 1)
     metadata_path = dist_info / "METADATA"
     metadata_path.write_bytes(data)
-    config = tmp_path / "config.toml"
-    config.write_text(f"[metadata_configs.only]\n{flag} = {str(enabled).lower()}\n")
-    repack_variant("only", None, config, metadata_path)
+    repack_variant(Metadata.model_validate({flag: enabled}), {}, metadata_path)
     paths = list(tmp_path.glob("*.dist-info/METADATA"))
     assert len(paths) == 1
     result = email.parser.BytesParser().parsebytes(paths[0].read_bytes())
@@ -359,9 +351,9 @@ def test_cli_output_option(tmp_path: pathlib.Path, flag: str) -> None:
     repack(tmp_path, output_flag=flag)
 
 
-def test_cli_default_pyproject(tmp_path: pathlib.Path) -> None:
-    """Omitting --pyproject-toml loads pyproject.toml from the working directory."""
-    repack(tmp_path, default_pyproject=True)
+def test_cli_relative_config(tmp_path: pathlib.Path) -> None:
+    """Relative configuration paths resolve from the working directory."""
+    repack(tmp_path, relative_config=True)
 
 
 def test_cli_debug(tmp_path: pathlib.Path) -> None:
@@ -385,6 +377,7 @@ def test_cli_variant_config_selection(tmp_path: pathlib.Path) -> None:
     info = repack(
         tmp_path,
         '[variant_configs.unselected]\nvariant_label = "wrong"\n'
+        'properties = [{namespace="nvidia", feature="capability", value="other"}]\n'
         "[variant_configs.selected]\nproperties = []\n",
         variant_name="selected",
     )
@@ -392,7 +385,11 @@ def test_cli_variant_config_selection(tmp_path: pathlib.Path) -> None:
 
 
 @pytest.mark.parametrize("selector", ["metadata_name", "variant_name"])
-def test_cli_unknown_config_selection(tmp_path: pathlib.Path, selector: str) -> None:
-    """An unknown selected table raises KeyError rather than silently doing nothing."""
-    with pytest.raises(KeyError, match="not found"):
+def test_cli_unknown_config_selection(
+    tmp_path: pathlib.Path, selector: str, capsys
+) -> None:
+    """Unknown profile names produce a CLI usage error."""
+    with pytest.raises(SystemExit) as error:
         repack(tmp_path, **{selector: "missing"})
+    assert error.value.code == 2
+    assert "missing" in capsys.readouterr().err

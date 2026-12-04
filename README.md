@@ -16,7 +16,7 @@
   - [Installation](#installation)
   - [Quick Start](#quick-start)
   - [Configuration](#configuration)
-    - [PyProject TOML](#pyproject-toml)
+    - [Provider declarations](#provider-declarations)
     - [Variant Configuration TOML](#variant-configuration-toml)
   - [Usage](#usage)
     - [Command Line Interface](#command-line-interface)
@@ -85,7 +85,7 @@ cd variant-repack
 pip install -e .
 
 # Install with development dependencies
-pip install -e ".[dev]"
+uv sync --all-extras --dev
 ```
 
 ## Quick Start
@@ -108,7 +108,7 @@ properties = [
 ]
 ```
 
-2. **Create a pyproject.toml with variant provider information**:
+2. **Add the provider to the same config.toml**:
 
 ```toml
 [variant.default-priorities]
@@ -125,17 +125,24 @@ plugin-api = "my_hw_provider.plugin:MyHWPlugin"
 variant_repack build \
     -i my_package-1.0.0-py3-none-any.whl \
     -o output/ \
-    --pyproject-toml pyproject.toml \
-    --variant-config-toml config.toml \
+    --config config.toml \
     --variant-config-name my_variant \
     --metadata-config-name default
 ```
 
 ## Configuration
 
-### PyProject TOML
+The shared Pydantic model validates every profile before unpacking a wheel. To generate a JSON schema for your editor, run
+`uv run python -m variant_repack.config > config.schema.json`.
 
-The `pyproject.toml` file defines variant provider information using the `[variant]` table:
+Standalone builds also accept `build-requires` in a provider table. Variantlib resolves
+the build-time provider and records its static properties in the output wheel.
+Provider requirements use standard PEP 508 markers. Added wheel dependencies can also
+reference variant markers.
+
+### Provider declarations
+
+The `config.toml` file defines variant provider information using the `[variant]` table:
 
 ```toml
 [variant.default-priorities]
@@ -201,11 +208,11 @@ properties = [
 # If no variant_label is specified, a hash will be generated
 properties = [
     { namespace = "provider2", feature = "library", value = "4.5.6" },
-    { namespace = "provider2", feature = "optimization", value = "ABC512" },
+    { namespace = "provider2", feature = "optimization", value = "abc512" },
 ]
 
 [variant_configs.cfg_default]
-# Empty properties create a null variant (00000000)
+# Empty properties create a null variant (null)
 properties = []
 ```
 
@@ -216,16 +223,16 @@ build that uses the file, whatever `--metadata-config-name` is selected:
 
 ```toml
 [rename_config]
-nvidia-cudnn-cu12 = "nvidia-cudnn"
-nvidia-cublas-cu12 = "nvidia-cublas"
+libwhatever-cu12 = "libwhatever"
+lib-smthg-else-cu12 = "lib-smthg-else"
 "zope.interface" = "zope-interface"   # quote names that contain a "."
 ```
 
 - A wheel whose package name is a key is renamed to the value. The `Name` in METADATA,
   the `.dist-info` directory and the output filename all change.
 - Every `Requires-Dist` on a key is rewritten to the value, keeping its extras, version
-  specifiers and markers: `nvidia-cublas-cu12==12.9.1.4; platform_system == "Linux"`
-  becomes `nvidia-cublas==12.9.1.4; platform_system == "Linux"`. Other dependencies are
+  specifiers and markers: `lib-smthg-else-cu12==12.9.1.4; platform_system == "Linux"`
+  becomes `lib-smthg-else==12.9.1.4; platform_system == "Linux"`. Other dependencies are
   left byte for byte.
 
 One list therefore renames a package and every dependency on it, keeping the two in
@@ -235,8 +242,9 @@ Keys are compared by normalized name (PEP 503). Renames aren't chained: `a = "b"
 `b = "c"` is an error; map `a` straight to `"c"`.
 
 For a package name, `rename_package_to` in the selected metadata config wins, then
-`[rename_config]`, then `normalize_package_name`. For dependencies, `[rename_config]`
-is applied first, then `deps_remove_list` and `deps_add_list`.
+`[rename_config]`, then `normalize_package_name`. For dependencies, `deps_remove_list` matches original
+requirement prefixes first. Then `deps_add_list` appends requirements. Finally,
+`[rename_config]` rewrites names in both retained and added requirements.
 
 ## Usage
 
@@ -247,21 +255,18 @@ is applied first, then `deps_remove_list` and `deps_add_list`.
 ```bash
 # Basic usage
 variant_repack build -i input.whl -o output_dir/ \
-    --pyproject-toml pyproject.toml \
-    --variant-config-toml config.toml \
+    --config config.toml \
     --variant-config-name my_variant
 
 # With metadata configuration
 variant_repack build -i input.whl -o output_dir/ \
-    --pyproject-toml pyproject.toml \
-    --variant-config-toml config.toml \
+    --config config.toml \
     --variant-config-name cfg_name1 \
     --metadata-config-name default
 
 # Enable debug logging
 variant_repack build -i input.whl -o output_dir/ \
-    --pyproject-toml pyproject.toml \
-    --variant-config-toml config.toml \
+    --config config.toml \
     --variant-config-name my_variant \
     --debug
 
@@ -280,7 +285,7 @@ variant_repack --version
    - Modifies the METADATA file
 3. **Variant Injection**:
    - Generates variant properties from configuration
-   - Creates the `variants.json` file in the `.dist-info` directory
+   - Creates the `variant.json` file in the `.dist-info` directory
    - Calculates or uses the specified variant label
 4. **Repacking**: Creates a new wheel with the variant label in the filename
 
