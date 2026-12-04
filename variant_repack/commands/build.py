@@ -16,12 +16,12 @@ from typing import TYPE_CHECKING
 from frozendict import frozendict
 from packaging.utils import canonicalize_name
 from variantlib import __package_name__
-from variantlib.api import VariantDescription
-from variantlib.api import VariantProperty
 from variantlib.api import make_variant_dist_info
 from variantlib.constants import VALIDATION_VARIANT_LABEL_REGEX
 from variantlib.constants import VALIDATION_WHEEL_NAME_REGEX
 from variantlib.constants import VARIANT_DIST_INFO_FILENAME
+from variantlib.models.variant import VariantDescription
+from variantlib.models.variant import VariantProperty
 from variantlib.pyproject_toml import VariantPyProjectToml
 from wheel._commands.pack import pack as wheel_pack
 from wheel._commands.unpack import unpack as wheel_unpack
