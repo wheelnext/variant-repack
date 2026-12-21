@@ -8,7 +8,7 @@ package = true
 [dependency-groups]
 dev = [
     "flit>=4,<5",
-    "mypy==2.4.1",  # https://github.com/python/mypy
+    "mypy==2.5.0",  # https://github.com/python/mypy
     "prek>=0.6,<1.0",
     "ruff>=0.17,<1.0"
 ]
